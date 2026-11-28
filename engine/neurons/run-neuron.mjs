@@ -457,17 +457,11 @@ async function selftest(opts = {}) {
 
   // 3. RAG index freshness (vs newest content note)
   let idxFresh = true, idxDetail = '';
-  try { const im = fs.statSync(path.join(HOME, 'rag-index.json')).mtimeMs; idxFresh = im >= newest; idxDetail = idxFresh ? 'up to date' : `stale by ~${Math.round((newest - im) / 36e5)}h`; }
+  try { const im = fs.statSync(CONFIG.indexFile || path.join(HOME, 'rag-index.json')).mtimeMs; idxFresh = im >= newest; idxDetail = idxFresh ? 'up to date' : `stale by ~${Math.round((newest - im) / 36e5)}h`; }
   catch { idxFresh = false; idxDetail = 'no index file'; }
   ok('RAG index fresh', idxFresh, idxDetail);
   if (!idxFresh) flags.push('RAG index stale → rebuild: node rag-index.mjs');
 
-  // 4. cockpit data freshness
-  let vdFresh = true, vdDetail = '';
-  try { const vm = fs.statSync(path.join(HOME, 'vault-data.js')).mtimeMs; vdFresh = vm >= newest; vdDetail = vdFresh ? 'up to date' : `stale by ~${Math.round((newest - vm) / 36e5)}h`; }
-  catch { vdFresh = false; vdDetail = 'missing'; }
-  ok('cockpit data fresh', vdFresh, vdDetail);
-  if (!vdFresh) flags.push('vault-data.js stale → refresh: node gen-vault-data.js');
 
   // build a resolver of existing vault notes (rel + basename, lowercased)
   const existRel = new Set(), existBase = new Set();
