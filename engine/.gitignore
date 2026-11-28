@@ -25,6 +25,8 @@
 !/health.mjs
 !/test-health.mjs
 !/test-atomic-index.mjs
+!/test-jev-rerank.mjs
+!/test-brain-token.mjs
 
 !/neurons/
 /neurons/*

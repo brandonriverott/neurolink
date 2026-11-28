@@ -23,7 +23,7 @@ import path from 'node:path';
 import { drain, finish } from './reflect-queue.mjs';
 import { evidenceLink, validateMemoryConsolidation } from './evidence-paths.mjs';
 import { checkLineage, lineageSummary, patternFrontmatter, resolveEvidence } from './lineage.mjs';
-import { CONFIG, PRIVATE_NAME, projectLink } from '../config.mjs';
+import { CONFIG, PRIVATE_NAME, brainHeaders, projectLink } from '../config.mjs';
 
 const OWNER = CONFIG.ownerName;
 const OWNER_UP = OWNER.toUpperCase();
@@ -34,7 +34,7 @@ const PATTERNS_DIR = path.join(VAULT, '_brain', 'patterns');
 const MOC = path.join(PATTERNS_DIR, 'Patterns — MOC.md');
 const TASTE = path.join(PATTERNS_DIR, 'Taste Profile.md');
 const LOG = process.env.NEUROLINK_LOG || path.join(HOME, 'neuron-log.jsonl');
-const RAG = process.env.NEUROLINK_RAG_URL || 'http://localhost:8920';   // #1: neuron retrieves context via the RAG server (recency+importance+relevance)
+const RAG = CONFIG.ragUrl;   // #1: neuron retrieves context via the RAG server (recency+importance+relevance)
 const CLAUDE_CMD = process.env.NEUROLINK_CLAUDE_CMD || 'claude';
 const EXCLUDE_DIRS = new Set(['.obsidian', '.git', '.trash', 'node_modules', 'templates', '_archive', '_attachments']);
 const EXCLUDE_PATH = CONFIG.neuronExcludePaths;
@@ -233,7 +233,8 @@ function nextFreePath() {
 // ---------- #1: RAG-scored context (recency + importance + relevance) ----------
 async function ragSearch(query, k = 24) {
   try {
-    const r = await fetch(`${RAG}/search?q=${encodeURIComponent(query)}&k=${k}`);
+    const searchUrl = `${RAG}/search?q=${encodeURIComponent(query)}&k=${k}`;
+    const r = await fetch(searchUrl, { headers: brainHeaders(searchUrl), redirect: 'error' });
     if (!r.ok) throw new Error('status ' + r.status);
     const d = await r.json();
     return (d.hits || []).map(h => ({ rel: h.file, title: h.title, region: h.region, mtime: h.mtime, snippet: h.snippet, relevance: h.score || 0 }));
@@ -440,9 +441,17 @@ async function selftest(opts = {}) {
   const checks = [], flags = [];
   const ok = (name, pass, detail) => checks.push({ name, pass, detail: detail || '' });
 
-  // newest CONTENT note (exclude the neuron's own output) — for freshness checks
+  // newest CONTENT note (exclude the neuron's own output AND paths the index itself
+  // excludes — _inbox writes arrive constantly and would fake staleness forever) —
+  // for freshness checks
+  const IDX_EXCLUDE = CONFIG.indexExcludePaths.map(p => p.replace(/\/?$/, '/'));
   let newest = 0;
-  walkMd(f => { const rel = path.relative(VAULT, f); if (rel.startsWith('_brain/patterns/') || rel === '_brain/log.md') return; try { const m = fs.statSync(f).mtimeMs; if (m > newest) newest = m; } catch {} });
+  walkMd(f => {
+    const rel = path.relative(VAULT, f).replace(/\\/g, '/');
+    if (rel.startsWith('_brain/patterns/') || rel === '_brain/log.md') return;
+    if (IDX_EXCLUDE.some(p => rel.toLowerCase().startsWith(p.toLowerCase()))) return;
+    try { const m = fs.statSync(f).mtimeMs; if (m > newest) newest = m; } catch {}
+  });
 
   // 1. claude CLI present
   let claudeOk = false; try { execFileSync('claude', ['--version'], { encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL' }); claudeOk = true; } catch {}
@@ -451,16 +460,31 @@ async function selftest(opts = {}) {
 
   // 2. RAG server reachable
   let ragOk = false, ragInfo = '';
-  try { const r = await fetch(`${RAG}/health`); if (r.ok) { const d = await r.json(); ragOk = true; ragInfo = `${d.chunks} chunks`; } } catch {}
+  try { const r = await fetch(`${RAG}/health`, { headers: brainHeaders(`${RAG}/health`), redirect: 'error' }); if (r.ok) { const d = await r.json(); ragOk = true; ragInfo = `${d.chunks} chunks`; } } catch {}
   ok('RAG server reachable', ragOk, ragInfo);
   if (!ragOk) flags.push('RAG server down → neuron falls back to recency-only (start: node rag-server.mjs)');
 
-  // 3. RAG index freshness (vs newest content note)
+  // 3. RAG index freshness (vs newest INDEXED content note). Reality check from the
+  // 2026-10-20 review: the refresh launchd job runs hourly (full rebuild only in the
+  // 03:00 hour), the vault is written constantly, and health.mjs already defines the
+  // house freshness SLA as RAG_REFRESH_LAG_SLA_H = 6.5h. The old check required
+  // index mtime >= newest note mtime and so reported "stale by ~0h" on every run
+  // since 2026-10-17. Freshness now means: within the 6.5h SLA (6h tolerance,
+  // one decimal so 5.5h doesn't print as "~6h"). newest excludes paths the index
+  // excludes, so the lag measures real index lag, not _inbox write activity.
+  const FRESH_SLA_H = 6;
   let idxFresh = true, idxDetail = '';
-  try { const im = fs.statSync(CONFIG.indexFile || path.join(HOME, 'rag-index.json')).mtimeMs; idxFresh = im >= newest; idxDetail = idxFresh ? 'up to date' : `stale by ~${Math.round((newest - im) / 36e5)}h`; }
+  try {
+    const index = CONFIG.indexFile || path.join(HOME, 'rag-index.json');
+    const im = fs.statSync(index).mtimeMs, lagH = (newest - im) / 36e5;
+    idxFresh = im >= newest || lagH <= FRESH_SLA_H;
+    idxDetail = im >= newest ? 'up to date' : lagH <= FRESH_SLA_H
+      ? `within refresh SLA (${lagH.toFixed(1)}h behind newest indexed note)`
+      : `stale by ${lagH.toFixed(1)}h`;
+  }
   catch { idxFresh = false; idxDetail = 'no index file'; }
   ok('RAG index fresh', idxFresh, idxDetail);
-  if (!idxFresh) flags.push('RAG index stale → rebuild: node rag-index.mjs');
+  if (!idxFresh) flags.push('RAG index stale beyond refresh SLA → rebuild: node rag-index.mjs');
 
 
   // build a resolver of existing vault notes (rel + basename, lowercased)
