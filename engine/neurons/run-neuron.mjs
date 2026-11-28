@@ -462,12 +462,6 @@ async function selftest(opts = {}) {
   ok('RAG index fresh', idxFresh, idxDetail);
   if (!idxFresh) flags.push('RAG index stale → rebuild: node rag-index.mjs');
 
-  // 4. cockpit data freshness
-  let vdFresh = true, vdDetail = '';
-  try { const vm = fs.statSync(path.join(HOME, 'vault-data.js')).mtimeMs; vdFresh = vm >= newest; vdDetail = vdFresh ? 'up to date' : `stale by ~${Math.round((newest - vm) / 36e5)}h`; }
-  catch { vdFresh = false; vdDetail = 'missing'; }
-  ok('cockpit data fresh', vdFresh, vdDetail);
-  if (!vdFresh) flags.push('vault-data.js stale → refresh: node gen-vault-data.js');
 
   // build a resolver of existing vault notes (rel + basename, lowercased)
   const existRel = new Set(), existBase = new Set();

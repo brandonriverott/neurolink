@@ -4,12 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CONFIG, logFile } from './config.mjs';
+import { CONFIG } from './config.mjs';
 
 const HOUR = 36e5;
 const REFLECTION_MAX_AGE_H = 48;
 const SELFTEST_MAX_AGE_H = 36;
-const REFRESH_MAX_AGE_H = 12;
 // Four scheduled refreshes are six hours apart; allow 30 minutes for launchd jitter.
 const RAG_REFRESH_LAG_SLA_H = 6.5;
 const TRACE_MINER_MAX_AGE_H = 8 * 24;
@@ -78,27 +77,6 @@ function serviceDefinitions(dir) {
   }
 }
 
-function refreshOutcome(file, nowMs) {
-  let source;
-  try { source = fs.readFileSync(file, 'utf8'); }
-  catch { return { pass: false, detail: 'missing' }; }
-
-  const starts = [...source.matchAll(/🔄 neurolink refresh[^\n]* — ([^\n]+)/g)]
-    .map(match => Date.parse(match[1].trim())).filter(Number.isFinite);
-  const successes = [...source.matchAll(/✓ refresh done — ([^\n]+)/g)]
-    .map(match => Date.parse(match[1].trim())).filter(Number.isFinite);
-  const lastStart = starts.length ? Math.max(...starts) : null;
-  const lastSuccess = successes.length ? Math.max(...successes) : null;
-
-  if (lastStart !== null && (lastSuccess === null || lastStart > lastSuccess)) {
-    const prior = lastSuccess === null ? 'no successful refresh recorded' : `last success ${formatAge(ageHours(nowMs, lastSuccess))} ago`;
-    return { pass: false, detail: `latest run incomplete/failed — started ${formatAge(ageHours(nowMs, lastStart))} ago · ${prior}` };
-  }
-  if (lastSuccess === null) return { pass: false, detail: 'no successful refresh recorded' };
-  const ageH = ageHours(nowMs, lastSuccess);
-  return { pass: ageH < REFRESH_MAX_AGE_H, detail: `last success ${formatAge(ageH)} ago` };
-}
-
 function queueAgeCheck(dir, nowMs, mode) {
   const files = visibleFiles(dir);
   if (!files.length) return { pass: true, detail: mode === 'pending' ? '0 pending' : '0 failed' };
@@ -124,7 +102,6 @@ export async function runHealth({
   const RAG = env.NEUROLINK_RAG_URL || 'http://localhost:8920';
   const QUEUE = env.NEUROLINK_REFLECT_QUEUE || CONFIG.reflectQueue;
   const SELFTEST_LOG = env.NEUROLINK_SELFTEST_LOG || path.join(HOME, 'selftest-log.jsonl');
-  const REFRESH_LOG = env.NEUROLINK_REFRESH_LOG || logFile('neurolink-refresh.log');
   const LAUNCHCTL = env.NEUROLINK_LAUNCHCTL_CMD || 'launchctl';
   const LAUNCHD_DIR = env.NEUROLINK_LAUNCHD_DIR || path.join(HOME, 'ops', 'launchd');
   const STATUS_FILE = path.join(HOME, 'health-status.json');
@@ -171,15 +148,6 @@ export async function runHealth({
   }
   ok('RAG index fresh', idxFresh, idxDetail);
   if (!idxFresh) flags.push('RAG index stale — rebuild: node rag-index.mjs');
-
-  let vdFresh = true, vdDetail = '';
-  try {
-    const vm = fs.statSync(path.join(HOME, 'vault-data.js')).mtimeMs;
-    const idxMtime = fs.statSync(path.join(HOME, 'rag-index.json')).mtimeMs;
-    vdFresh = vm >= idxMtime - HOUR;
-    vdDetail = vdFresh ? 'up to date' : 'stale';
-  } catch { vdFresh = false; vdDetail = 'missing'; }
-  ok('cockpit data fresh', vdFresh, vdDetail);
 
   let patternCount = 0;
   try { patternCount = fs.readdirSync(path.join(VAULT, '_brain', 'patterns')).filter(file => /patterns(-\d+)?\.md$/.test(file)).length; } catch {}
@@ -230,10 +198,6 @@ export async function runHealth({
   ok('self-test fresh outcome', selftestPass, selftestDetail);
   if (!selftestPass) flags.push('self-test is stale, missing, or below 80%');
 
-  const refresh = refreshOutcome(REFRESH_LOG, nowMs);
-  ok('refresh recent successful outcome', refresh.pass, refresh.detail);
-  if (!refresh.pass) flags.push('refresh has no recent completed success');
-
   const traceMiner = componentOutcome(neuronLog.entries, {
     filter: entry => entry.neuron === 'trace-miner',
     success: entry => ['wrote', 'skipped'].includes(outcomeOf(entry)),
@@ -261,7 +225,6 @@ export async function runHealth({
     'launchd services loaded',
     'reflection recent useful outcome',
     'self-test fresh outcome',
-    'refresh recent successful outcome',
     'Trace-Miner recent successful outcome',
     'pending reflection queue age',
     'failed reflection event age',

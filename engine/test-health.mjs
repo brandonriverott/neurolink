@@ -12,7 +12,6 @@ const env = {
   ...process.env, NEUROLINK_HOME: tmp, NEUROLINK_VAULT: tmp, NEUROLINK_REFLECT_QUEUE: path.join(tmp, 'q'),
   NEUROLINK_RAG_URL: 'http://127.0.0.1:9', NEUROLINK_LAUNCHCTL_CMD: 'false', NEUROLINK_LAUNCHD_DIR: tmp,
   NEUROLINK_LOG: path.join(tmp, 'neuron-log.jsonl'), NEUROLINK_SELFTEST_LOG: path.join(tmp, 'selftest-log.jsonl'),
-  NEUROLINK_REFRESH_LOG: path.join(tmp, 'refresh.log'),
 };
 delete env.NEUROLINK_INDEX_FILE;  // a caller's override would bypass the config under test
 const run = script => execFileSync(process.execPath, [script], { env, encoding: 'utf8' });
