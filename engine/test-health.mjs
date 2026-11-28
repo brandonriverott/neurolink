@@ -34,6 +34,17 @@ try {
   fs.writeFileSync(live, '{}');
   fs.writeFileSync(path.join(real, 'neurolink.config.json'), JSON.stringify({ vault: tmp, home: tmp, logDir: tmp, indexFile: live }));
   assert.doesNotMatch(run(path.join(real, 'health.mjs')), /no index file/, 'indexFile is the file the freshness check reads');
+
+  // a configured service that does not answer is a failed check and an alert
+  fs.writeFileSync(path.join(real, 'neurolink.config.json'), JSON.stringify({ vault: tmp, home: tmp, logDir: tmp,
+    serviceChecks: [{ name: 'test embed', url: 'http://127.0.0.1:9/health' }] }));
+  const down = run(path.join(real, 'health.mjs'));
+  assert.match(down, /❌ test embed reachable/, 'a down service shows as a failed check');
+  assert.match(down, /test embed down/, 'a down service raises a flag');
+
+  // a mistyped serviceChecks value is ignored instead of breaking config import
+  fs.writeFileSync(path.join(real, 'neurolink.config.json'), JSON.stringify({ vault: tmp, home: tmp, logDir: tmp, serviceChecks: 'oops' }));
+  assert.match(run(path.join(real, 'health.mjs')), /brain health/, 'a non-array serviceChecks still runs health');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

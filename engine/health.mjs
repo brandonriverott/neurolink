@@ -123,6 +123,15 @@ export async function runHealth({
   ok('RAG service reachable (loaded)', ragOk, ragInfo);
   if (!ragOk) flags.push('RAG server down — start: node rag-server.mjs');
 
+  // in parallel, so hung services cost one 3 s timeout in total
+  const serviceUp = await Promise.all(CONFIG.serviceChecks.map(async svc => {
+    try { return (await fetchFn(svc.url, { signal: AbortSignal.timeout(3000) })).ok; } catch { return false; }
+  }));
+  CONFIG.serviceChecks.forEach((svc, i) => {
+    ok(`${svc.name} reachable`, serviceUp[i], svc.url);
+    if (!serviceUp[i]) flags.push(`${svc.name} down — ${svc.url}`);
+  });
+
   let idxFresh = false, idxDetail = '';
   let idxMtime;
   const INDEX = CONFIG.indexFile || path.join(HOME, 'rag-index.json');
@@ -228,6 +237,7 @@ export async function runHealth({
     'Trace-Miner recent successful outcome',
     'pending reflection queue age',
     'failed reflection event age',
+    ...CONFIG.serviceChecks.map(svc => `${svc.name} reachable`),
   ]);
   const criticalFailed = checks.filter(check => !check.pass && criticalChecks.has(check.name));
   const alert = healthPct < 80 || criticalFailed.length > 0;
