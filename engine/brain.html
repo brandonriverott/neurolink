@@ -360,7 +360,7 @@ fetch('/health').then(r=>r.json()).then(h=>{ if(!h||typeof h.chunks!=='number')r
   addLine('sys',`Zero online · ${h.chunks.toLocaleString()} memories${h.claude?' · reasoning ON':''}`); }).catch(()=>{ document.getElementById('connState').textContent='OFFLINE'; });
 function spokenAnswer(d){ if(d.answer) return d.answer.replace(/\[\d+\]/g,'').trim(); if(d.hits&&d.hits.length) return `I found ${d.hits.length} notes. The closest is ${d.hits[0].title}.`; return `I couldn't find anything on that.`; }
 async function ask(q,spoke){ addLine('you','“'+q+'”'); addLine('sys', ragOnline?'…searching memory':'…thinking');
-  try{ if(!ragOnline)throw 0; const r=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({q})}); if(!r.ok)throw 0;
+  try{ if(!ragOnline)throw 0; const r=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({q,mode:'answer'})}); if(!r.ok)throw 0;
     const d=await r.json(); log.lastChild.remove(); const lit=fireRecall(d.hits);
     if(d.answer){ for(const ln of d.answer.split('\n')) if(ln.trim()) addLine('ai','◉ '+ln); }
     addLine('sys',`↳ ${d.hits.length} sources · ${lit} neurons lit`); for(const h of d.hits.slice(0,3)) addLine('ai',`  • ${h.title}`);

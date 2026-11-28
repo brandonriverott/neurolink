@@ -31,6 +31,8 @@ Your brain grows every time you use it. Nothing gets filed without a check.
 - An AI that can run commands on your computer, like [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex).
 - An account with an AI model provider for Hermes (for example ChatGPT, Claude, OpenRouter or Nous Portal).
 
+Claude is not required: Hermes works with any of those providers, and the optional engine's `/chat` returns retrieval context for your own model by default.
+
 **Steps:**
 
 1. Download this kit. Click **Code → Download ZIP** and unzip it, or run:
@@ -56,7 +58,7 @@ The AI does the rest. It stops and asks you when it needs you.
 | `vault-template/` | The empty vault: folders, rules (`AGENTS.md`), `Index.md`, `Log.md` |
 | `hermes/brain-SOUL.md` | Rules for your Hermes bot |
 | `hermes/steward-SOUL.md` | Rules for the Vault Steward |
-| `engine/` | Optional: the Neurolink engine — local search server, brain map, and background "neuron" jobs. It never edits your notes; it writes only its own pattern notes and proposals. See `engine/README.md`. |
+| `engine/` | Optional: the Neurolink engine — local search server, brain map, and background "neuron" jobs. It never edits your notes; it writes only its own pattern notes and proposals. Its `/chat` returns retrieval context for your own model by default. See `engine/README.md`. |
 
 ## Your vault's folders
 

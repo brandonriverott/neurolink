@@ -43,6 +43,49 @@ Your memory never lives here. The vault is yours; this folder holds code plus a 
    line, runs the model call, computes the drop step and prints `dry: would write N proposal(s), dropped M`
    or `dry: would skip (<reason>)`; it writes no proposal file, no status file and no receipt.
    `reviewRoots` may be `~/Documents/ChatGPT`; `loopLedgerMaxAgeDays` defaults to 21.
+7. Rebuilding the index: `node rag-index.mjs` reuses vectors for unchanged text; `--full` rescans every
+   note but still reuses unchanged vectors; `--reembed` re-embeds everything. A long build saves
+   `rag-index.json.embedding-checkpoint.json` (vault path plus vectors, gitignored) so it can resume.
+
+### Optional settings in `neurolink.config.json`
+
+- `ragUrl` — the search server the neurons and `health.mjs` call (default `http://localhost:8920`;
+  `NEUROLINK_RAG_URL` wins).
+- `indexFile` — file whose mtime counts as "index built" for the freshness checks (default
+  `<home>/rag-index.json`; `NEUROLINK_INDEX_FILE` wins).
+- `serviceChecks` — `[{"name","url"}]` extra services `health.mjs` must reach (e.g. an embedder); each
+  failure is a critical alert.
+- Brain token — if `~/.config/neurolink/brain-token` (or `BRAIN_TOKEN_FILE`) exists, its contents go in an
+  `x-brain-token` header to the search server, but only when that server is loopback or its host is in
+  `brainTokenHosts`, and never across a redirect.
+- `jevBudget` — `{"databasePath","ledgerScriptPath","pythonExecutable"}` for the optional Jev rerank in
+  `rag-server.mjs`. Empty means every Jev call falls back before any request. The ledger script contract:
+  `<python> <ledgerScriptPath> reserve <databasePath> <campaignId> <estimatedTokens>` prints
+  `{"ok":true,"call_no":N}`; `settle <databasePath> <campaignId> <callNo>` reads the actual token count on
+  stdin and prints `{"ok":true}`; `status <databasePath> <campaignId>` prints its state. Anything else,
+  a non-zero exit or a run over 1 s counts as refused. The script enforces the daily cap (the campaign id
+  is `neurolink-YYYY-MM-DD`). The API key comes from `TYPESAFE_API_KEY` or an
+  `export TYPESAFE_API_KEY=...` line in `~/.zshrc` (read, never run).
+
+## Chat
+
+`POST /chat` takes `{"q":"<question>","mode":"context"|"answer"}`. `mode:"context"` is the default: it
+retrieves 16 passages and returns `{mode:"context", q, prompt, hits, responder}` without spawning a model,
+so the caller answers with the model it already runs. `mode:"answer"` asks the responder CLI to answer and
+returns `{mode:"answer", q, answer, prompt, hits, responder}`; the cockpit uses this because a browser has
+no model of its own. An unknown or omitted mode is `context`, and a responder failure falls back to
+`context` with an `error` field. `/search` also retrieves 16 by default; `?k=` overrides it, clamped 1-20.
+
+The responder is `NEUROLINK_CLAUDE_CMD` (unset → `claude`; `none` or empty → no server-side answerer).
+It can be `claude`, `neurons/llm-hermes.sh`, `neurons/llm-luna.sh`, or any wrapper that takes
+`-p "<prompt>"` and prints the answer. `NEUROLINK_CLAUDE_MODEL` picks the claude model family: default
+`sonnet` (the latest Sonnet, 5.5), or `haiku` (Haiku 5.5). It is ignored for non-claude wrappers. Claude
+is optional: the engine runs end-to-end without it. With no responder, `mode:"answer"` also returns
+`context`, so the caller always answers.
+
+`/health` reports `claude` (true only when the responder binary is actually found — on `PATH` or at the
+configured path), `responder` (the command or null), and `responder_model` (the claude model only when the
+responder is an available claude CLI, else null).
 
 ## Scheduling (macOS launchd)
 
@@ -65,7 +108,8 @@ The tracked template hard-codes the Studio's paths on purpose; edit them for ano
 `/Users/brandon/.local/node/bin/node`, `WorkingDirectory` `/Users/brandon/.neurolink/repo/engine`,
 `StartCalendarInterval` 09:00, `RunAtLoad` false, and logs to
 `/Users/brandon/Library/Logs/neurolink-trace-miner.log`. Set `NEUROLINK_CLAUDE_CMD` in the neuron and
-trace-miner plists to the wrapper you use. On the Studio, give `/Users/brandon/.local/node/bin/node`
+trace-miner plists to the wrapper you use (and in the ragserver plist if you use `/chat` `mode:"answer"`).
+On the Studio, give `/Users/brandon/.local/node/bin/node`
 Full Disk Access if the vault or reviews are under `~/Documents`; the grant is tied to the node binary and
 may need renewing after a node upgrade. A status of `unreadable (EPERM)` under launchd can indicate that
 node lacks Full Disk Access for `~/Documents`.
@@ -82,7 +126,8 @@ tests launchd's permissions, not the terminal's.
 - `privateNamePattern` keeps matching notes out of the index, the brain map and every neuron prompt.
   An empty pattern means no name filter at all. For the trace-miner's review scan, a match SKIPS THE
   WHOLE FILE (folder name, file name or text) — it does not redact the text.
-- `/chat` and the reranker send vault text to a model; `listenHosts` must never include `0.0.0.0`.
+- `/chat` hands vault text to the caller (and to the responder in `mode:"answer"`); the reranker sends it to a
+  model; `listenHosts` must never include `0.0.0.0`.
 
 ## Trace-miner: inputs and visibility
 

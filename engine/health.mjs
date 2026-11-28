@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CONFIG } from './config.mjs';
+import { CONFIG, brainHeaders } from './config.mjs';
 
 const HOUR = 36e5;
 const REFLECTION_MAX_AGE_H = 48;
@@ -99,7 +99,7 @@ export async function runHealth({
   const HOME = env.NEUROLINK_HOME || CONFIG.home;
   const VAULT = env.NEUROLINK_VAULT || CONFIG.vault;
   const LOG = env.NEUROLINK_LOG || path.join(HOME, 'neuron-log.jsonl');
-  const RAG = env.NEUROLINK_RAG_URL || 'http://localhost:8920';
+  const RAG = env.NEUROLINK_RAG_URL || CONFIG.ragUrl;
   const QUEUE = env.NEUROLINK_REFLECT_QUEUE || CONFIG.reflectQueue;
   const SELFTEST_LOG = env.NEUROLINK_SELFTEST_LOG || path.join(HOME, 'selftest-log.jsonl');
   const LAUNCHCTL = env.NEUROLINK_LAUNCHCTL_CMD || 'launchctl';
@@ -113,7 +113,8 @@ export async function runHealth({
   // Loaded/reachable checks deliberately stay separate from useful-output checks below.
   let ragOk = false, ragInfo = '';
   try {
-    const response = await fetchFn(`${RAG.replace(/\/$/, '')}/health`);
+    const healthUrl = `${RAG.replace(/\/$/, '')}/health`;
+    const response = await fetchFn(healthUrl, { headers: brainHeaders(healthUrl), redirect: 'error' });
     if (response.ok) {
       const data = await response.json();
       ragOk = true;
