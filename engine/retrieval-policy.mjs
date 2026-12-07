@@ -19,7 +19,8 @@ export function evidenceFor(file) {
     evidence_tier: 'operational_evidence', guidance_status: 'historical_receipt',
     evidence_notice: 'Receipt of an earlier action or acceptance. Verify the canonical source and current state.',
   };
-  if (f.startsWith('_inbox/') || /^_claude\/learning\/(?:candidates|review|pending|staged)\//.test(f)) return {
+  // Learning candidates and review notes fall through to generated_output: labeled, but visible by default.
+  if (f.startsWith('_inbox/')) return {
     evidence_tier: 'pending_intake', guidance_status: 'not_approved',
     evidence_notice: 'Pending or undecided material. It is not approved or validated guidance.',
   };
@@ -46,16 +47,28 @@ export function wantsCurrentContext(query) {
   return /\b(current|latest|active|today|now)\b|\bas of\b/i.test(query);
 }
 
-export function mayRetrieve(file, query, { includeSelf = false, literal = false } = {}) {
+// Lessons lane (?lane=lessons): only notes that record lessons, failures, rejections, reviews, checkpoints or
+// handoffs, so an agent can look for past failures before it works. Rejected and pending material is allowed there.
+const LESSON_PATH = new RegExp(String.raw`^_claude/(?:learning|lessons|handoffs)/|^_claude/(?:.+/)?rejected/|^_claude/memory/(?:feedback-|review loop)`
+  + String.raw`|^_(?:claude|inbox)/[^\n]*(?:^|[/\-_ ])(?:fail(?:ed|ures?|ing|s)?|incidents?|lessons?|regress\w*|postmortem|rollback|broke|broken`
+  + String.raw`|bugs?|mistakes?|checkpoint|escalat\w*|blockers?)(?=[\-_ .]|$)`, 'i');
+
+export function isLesson(file) {
+  return LESSON_PATH.test(file.replace(/\\/g, '/').replace(/^\/+/, ''));
+}
+
+export function mayRetrieve(file, query, { includeSelf = false, literal = false, lessons = false } = {}) {
   const f = file.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
   // Keep the established self-output opt-in exactly explicit, even for literal paths.
+  // The brain re-reading its own reflections would let it amplify itself.
   if (f.startsWith(SELF_PREFIX) && !includeSelf) return false;
+  if (lessons && !isLesson(file)) return false;
   const tier = evidenceFor(file).evidence_tier;
   if (includeSelf || literal) return true;
-  if (tier === 'negative_evidence') return /\b(reject(?:ed|ion|ions|s)?|refused|declined|negative evidence|failed assumptions)\b/i.test(query);
-  if (tier === 'pending_intake') return /\b(pending|undecided|unapproved|candidate|candidates|propos(?:e|ed|al|als|ing)|intake)\b/i.test(query);
-  if (tier === 'generated_output') return /\b(generated|reflection|learning output)\b/i.test(query);
-  if (wantsCurrentContext(query) && ['historical_support', 'operational_evidence'].includes(tier)) return false;
+  // Generated learning output (other than SELF_PREFIX) is visible by default; its evidence notice labels it.
+  if (tier === 'negative_evidence') return lessons || /\b(reject(?:ed|ion|ions|s)?|refused|declined|negative evidence|failed assumptions)\b/i.test(query);
+  if (tier === 'pending_intake') return lessons || /\b(pending|undecided|unapproved|candidate|candidates|propos(?:e|ed|al|als|ing)|intake)\b/i.test(query);
+  if (!lessons && wantsCurrentContext(query) && ['historical_support', 'operational_evidence'].includes(tier)) return false;
   return true;
 }
 

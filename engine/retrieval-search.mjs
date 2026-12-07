@@ -94,15 +94,19 @@ export function createSearchIndex({ meta, matrix, dim, vaultRoot = '', now = () 
     return [{ ...hit, report_date: selected.date, as_of_date: today, content_status: 'indexed_report_not_live' }];
   }
 
-  function search(qvec, qterms, k, { query = '', includeSelf = false } = {}) {
-    const direct = exact(query, k, { includeSelf });
-    if (direct !== null) return direct;
+  function search(qvec, qterms, k, { query = '', includeSelf = false, lessons = false } = {}) {
+    // The lessons lane skips literal-path and latest-health lookups and the current-context section filter.
+    if (!lessons) {
+      const direct = exact(query, k, { includeSelf });
+      if (direct !== null) return direct;
+    }
+    const current = !lessons && wantsCurrentContext(query);
     let maxKw = 1;
     const scored = [];
     for (let i = 0; i < meta.length; i++) {
-      const m = wantsCurrentContext(query)?activeMeta.get(meta[i]):meta[i];
+      const m = current?activeMeta.get(meta[i]):meta[i];
       if (!m)continue;
-      if (!mayRetrieve(m.file, query, { includeSelf })) continue;
+      if (!mayRetrieve(m.file, query, { includeSelf, lessons })) continue;
       let dot = 0;
       for (let d = 0; d < dim; d++) dot += qvec[d] * matrix[i * dim + d];
       const lc = m.lc ?? m.text.toLowerCase();
@@ -119,7 +123,7 @@ export function createSearchIndex({ meta, matrix, dim, vaultRoot = '', now = () 
     pool.sort((a, b) => b.score - a.score);
     const seen = new Set(), hits = [];
     for (const s of pool) {
-      const m = wantsCurrentContext(query)?activeMeta.get(meta[s.i]):meta[s.i];
+      const m = current?activeMeta.get(meta[s.i]):meta[s.i];
       if (seen.has(m.file)) continue;
       seen.add(m.file);
       // Keep the passage that won retrieval. Replacing it with the beginning

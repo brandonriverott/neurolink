@@ -85,11 +85,13 @@ async function embedQuery(q) {
   return out.data; // Float32Array(DIM), normalized
 }
 
-async function retrieve(q, k, includeSelf = false) {
+async function retrieve(q, k, includeSelf = false, lessons = false) {
   const searchIndex=liveIndex.search;
-  const direct = searchIndex.exact(q, k, { includeSelf });
-  if (direct !== null) return direct;
-  return searchIndex.search(await embedQuery(q), terms(q), k, { query: q, includeSelf });
+  if (!lessons) {
+    const direct = searchIndex.exact(q, k, { includeSelf });
+    if (direct !== null) return direct;
+  }
+  return searchIndex.search(await embedQuery(q), terms(q), k, { query: q, includeSelf, lessons });
 }
 function terms(q) { return [...new Set(q.toLowerCase().match(/[a-z0-9]{2,}/g) || [])].filter(t => !STOP.has(t)); }
 
@@ -212,8 +214,10 @@ async function handle(req, res) {
     if (!q) return json(res, { error: 'missing q' }, 400);
     // self-read guard is ON by default; ?includeSelf=1 opts a caller back in
     const includeSelf = /^(1|true|yes)$/i.test(u.searchParams.get('includeSelf') || '');
+    // ?lane=lessons: only past failures, lessons, rejections, reviews, checkpoints and handoffs
+    const lessons = (u.searchParams.get('lane') || '') === 'lessons';
     const t0 = Date.now();
-    let hits;try{hits=await retrieve(q,k,includeSelf);}catch(e){return json(res,{error:String(e)},503);}
+    let hits;try{hits=await retrieve(q,k,includeSelf,lessons);}catch(e){return json(res,{error:String(e)},503);}
     // ?rerank=jev → Jev scores the top 8 passages and reorders them (fail-open; 20 calls/day ledger).
     let jev;
     if (rerank) {
@@ -230,7 +234,7 @@ async function handle(req, res) {
     // region only; same rule as the Jev line.
     const rua = String(req.headers['user-agent'] || '-').replace(/[^\x20-\x7e]/g, '?').slice(0, 40);
     console.log(`[search] ${new Date().toISOString()} ms=${Date.now() - t0} k=${k} hits=${hits.length} region=${hits[0]?.region || '-'} ua=${rua}`);
-    return json(res, { q, ms: Date.now() - t0, selfReadGuard: !includeSelf, ...(jev ? { jev } : {}), hits });
+    return json(res, { q, ms: Date.now() - t0, selfReadGuard: !includeSelf, ...(lessons ? { lane: 'lessons' } : {}), ...(jev ? { jev } : {}), hits });
   }
 
   if (u.pathname === '/chat' && req.method === 'POST') {
