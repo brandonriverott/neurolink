@@ -76,6 +76,12 @@ returns `{mode:"answer", q, answer, prompt, hits, responder}`; the cockpit uses 
 no model of its own. An unknown or omitted mode is `context`, and a responder failure falls back to
 `context` with an `error` field. `/search` also retrieves 16 by default; `?k=` overrides it, clamped 1-20.
 
+Search source rules (`retrieval-policy.mjs`): generated learning notes under `_claude/learning/` show up by default,
+labeled as not validated. The brain's own reflections in `_brain/patterns/` stay hidden unless `?includeSelf=1`, so it
+never feeds on its own output. `/search?lane=lessons` returns only notes that record past failures, lessons, rejections,
+reviews, checkpoints or handoffs, with rejected and pending material allowed, so an agent can check what went wrong
+before it starts. `node test-retrieval-policy.mjs` is the test.
+
 The responder is `NEUROLINK_CLAUDE_CMD` (unset → `claude`; `none` or empty → no server-side answerer).
 It can be `claude`, `neurons/llm-hermes.sh`, `neurons/llm-luna.sh`, or any wrapper that takes
 `-p "<prompt>"` and prints the answer. `NEUROLINK_CLAUDE_MODEL` picks the claude model family: default
