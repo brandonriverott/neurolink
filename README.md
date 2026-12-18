@@ -1,3 +1,6 @@
+> **⚠️ LEGACY: this repo is no longer maintained.**
+> Active development has moved to **afterthought-template** (`brandonriverott/afterthought-template`), which is the current, packaged version of this product. This repo is kept for reference only. Expect no new features or fixes here, and note that this README may not match what is actually in the repo.
+
 # Neurolink
 
 Give your AI a memory that lasts.
