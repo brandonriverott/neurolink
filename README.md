@@ -1,3 +1,6 @@
+> **⚠️ LEGACY: this repository is no longer maintained.**
+> Development has moved to a private successor app that is not yet available to download. This repository is kept for reference only; expect no new features or fixes here.
+
 # Neurolink
 
 Give your AI a memory that lasts.
